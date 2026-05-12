@@ -1,0 +1,661 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>VAEs: Explained Once and for All</title>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,600;0,700;1,400;1,600&family=DM+Mono:wght@300;400;500&family=Syne:wght@400;600;700;800&display=swap" rel="stylesheet">
+<style>
+:root {
+  --ink:       #0E0E0E;
+  --bone:      #F5F1EA;
+  --copper:    #C87941;
+  --copper-lt: #E8A96A;
+  --moss:      #4A6741;
+  --sky:       #5B8FA8;
+  --slate:     #2C3A47;
+  --rule:      rgba(14,14,14,0.10);
+
+  --display: 'Cormorant Garamond', serif;
+  --sans:    'Syne', sans-serif;
+  --mono:    'DM Mono', monospace;
+}
+
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+  background: var(--bone);
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: 17px;
+  line-height: 1.75;
+  -webkit-font-smoothing: antialiased;
+}
+
+.page {
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 72px 32px 120px;
+}
+
+/* ── HEADER ── */
+.article-tag {
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: var(--copper);
+  margin-bottom: 20px;
+}
+
+h1 {
+  font-family: var(--display);
+  font-size: clamp(38px, 6vw, 62px);
+  font-weight: 700;
+  line-height: 1.05;
+  letter-spacing: -0.02em;
+  margin-bottom: 20px;
+}
+
+.lede {
+  font-family: var(--display);
+  font-style: italic;
+  font-size: clamp(18px, 2.5vw, 22px);
+  line-height: 1.5;
+  color: var(--copper);
+  margin-bottom: 48px;
+  border-left: 3px solid var(--copper);
+  padding-left: 20px;
+}
+
+/* ── BODY TEXT ── */
+p {
+  margin-bottom: 1.5em;
+  font-size: 17px;
+  line-height: 1.78;
+}
+
+strong { font-weight: 700; }
+em { font-style: italic; }
+
+/* ── SECTION HEADERS ── */
+h2 {
+  font-family: var(--display);
+  font-size: clamp(24px, 3.5vw, 34px);
+  font-weight: 600;
+  line-height: 1.15;
+  letter-spacing: -0.01em;
+  margin: 56px 0 20px;
+  color: var(--ink);
+}
+
+h2::before {
+  content: '';
+  display: block;
+  width: 32px;
+  height: 2px;
+  background: var(--copper);
+  margin-bottom: 12px;
+}
+
+/* ── DIVIDER ── */
+.divider {
+  border: none;
+  border-top: 1px solid var(--rule);
+  margin: 52px 0;
+}
+
+/* ── DIAGRAM WRAPPER ── */
+.diagram {
+  margin: 36px 0 28px;
+  background: white;
+  border-radius: 2px;
+  border: 1px solid var(--rule);
+  padding: 32px 24px 24px;
+}
+
+.diagram-label {
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: rgba(14,14,14,0.35);
+  margin-top: 14px;
+  text-align: center;
+}
+
+/* ── MATH BLOCK ── */
+.math {
+  font-family: var(--mono);
+  font-size: 14px;
+  background: rgba(14,14,14,0.04);
+  border-left: 2px solid var(--copper);
+  padding: 14px 18px;
+  margin: 24px 0;
+  border-radius: 0 2px 2px 0;
+  overflow-x: auto;
+  color: var(--slate);
+}
+
+/* ── CALLOUT ── */
+.callout {
+  background: rgba(200,121,65,0.07);
+  border-left: 3px solid var(--copper);
+  padding: 18px 22px;
+  margin: 28px 0;
+  border-radius: 0 4px 4px 0;
+}
+
+.callout p { margin-bottom: 0; }
+
+/* ── FOOTER ── */
+.article-footer {
+  margin-top: 80px;
+  padding-top: 28px;
+  border-top: 2px solid var(--ink);
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  color: rgba(14,14,14,0.4);
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+</style>
+</head>
+<body>
+<div class="page">
+
+<div class="article-tag">Deep Learning · Generative Models</div>
+<h1>VAEs: Explained Once and for All</h1>
+<p class="lede">Most people explain VAEs as "autoencoders with a twist." That framing gets the architecture right and the intuition completely wrong.</p>
+
+<p>A VAE is not a better autoencoder. It is a generative model — a probabilistic machine that learns where your data lives in the universe of all possible data. The autoencoder part is almost incidental. It is the tool we reach for because the real thing we want is mathematically intractable, and this is our way around that.</p>
+
+<p>Let me show you what the real thing is, why it is intractable, and how VAEs get there anyway.</p>
+
+<hr class="divider">
+
+<!-- ═══════════════════════════════════════════════
+     SECTION 1: Why model p(x)?
+══════════════════════════════════════════════════ -->
+<h2>The actual goal: model p(x)</h2>
+
+<p>Before VAEs, before encoders, there is one question: <em>what is the probability of this data point?</em></p>
+
+<p>Call the data point x. It could be an image, a sentence, an audio waveform. If I could write down p(x) — the true probability distribution over all data — I could do everything: generate new samples, detect anomalies, compress. The whole game is learning p(x) from data.</p>
+
+<p>The problem is that p(x) is wildly complex. An image is 512×512×3 pixels. The distribution over that space has billions of dimensions and impossible geometry. A simple Gaussian will not cut it. Nothing simple will.</p>
+
+<div class="diagram">
+<svg width="100%" viewBox="0 0 640 200" role="img">
+<title>p_data is complex and spiky; p_theta is a flexible model we train to match it</title>
+<desc>Two distribution curves: p_data on the left is jagged and multi-modal; p_theta on the right is smoother but flexible, shown being pulled toward p_data by an arrow labeled "training"</desc>
+<defs>
+  <marker id="arr1" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+    <path d="M2 1L8 5L2 9" fill="none" stroke="context-stroke" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+  </marker>
+</defs>
+
+<!-- p_data curve (jagged, multi-modal) -->
+<path d="M30,160 Q45,155 55,130 Q65,110 75,140 Q85,165 95,145 Q105,120 115,95 Q125,65 135,40 Q145,25 150,45 Q155,70 160,100 Q170,130 180,150 Q190,165 200,158 Q215,145 225,155 Q235,162 240,160 L240,160" fill="rgba(90,143,168,0.15)" stroke="#5B8FA8" stroke-width="2" fill-rule="evenodd" stroke-linecap="round" stroke-linejoin="round"/>
+<text font-family="'DM Mono', monospace" font-size="12" fill="#5B8FA8" x="30" y="180">p_data(x)</text>
+<text font-family="'Syne', sans-serif" font-size="11" fill="rgba(14,14,14,0.4)" x="30" y="195">true data distribution</text>
+
+<!-- Arrow: training pulls p_theta toward p_data -->
+<line x1="280" y1="95" x2="360" y2="95" stroke="#C87941" stroke-width="1.5" marker-end="url(#arr1)" stroke-dasharray="4 3"/>
+<text font-family="'Syne', sans-serif" font-size="11" fill="#C87941" x="296" y="88">training</text>
+
+<!-- p_theta curve (smooth but flexible, chasing p_data) -->
+<path d="M400,160 Q420,155 440,110 Q455,75 470,50 Q480,35 490,55 Q500,78 515,120 Q528,150 545,158 Q560,162 610,160" fill="rgba(74,103,65,0.13)" stroke="#4A6741" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<text font-family="'DM Mono', monospace" font-size="12" fill="#4A6741" x="400" y="180">p_theta(x)</text>
+<text font-family="'Syne', sans-serif" font-size="11" fill="rgba(14,14,14,0.4)" x="400" y="195">our learned model</text>
+</svg>
+<p class="diagram-label">Fig. 1 — We want p_theta to match p_data. Training is the process of closing that gap.</p>
+</div>
+
+<p>So here is the idea every latent variable model starts from. What if we could explain the complexity of x through something simpler — something hidden?</p>
+
+<hr class="divider">
+
+<!-- ═══════════════════════════════════════════════
+     SECTION 2: KL divergence and MLE
+══════════════════════════════════════════════════ -->
+<h2>Why maximum likelihood? Because it minimizes KL divergence.</h2>
+
+<p>Before we go any further, we need to understand <em>why</em> we model p(x) the way we do — and specifically, what we mean when we say we "train a model on data."</p>
+
+<p>You have a dataset drawn from some real distribution p_data. You have a model p_theta you control. You want p_theta to be close to p_data. But how do you measure closeness between two distributions?</p>
+
+<p>The answer is KL divergence. It measures how different one distribution is from another:</p>
+
+<div class="math">D_KL(p_data || p_theta) = E_{x~p_data} [ log p_data(x) - log p_theta(x) ]</div>
+
+<p>When this is zero, the two distributions are identical. The larger it is, the more different they are. So training should minimize D_KL(p_data || p_theta).</p>
+
+<p>Here is the key observation: expanding that KL divergence gives you:</p>
+
+<div class="math">D_KL(p_data || p_theta) = E_{x~p_data}[log p_data(x)] - E_{x~p_data}[log p_theta(x)]</div>
+
+<p>The first term is the entropy of p_data — it does not depend on theta at all. So minimizing the KL divergence with respect to theta is exactly the same as maximizing:</p>
+
+<div class="math">E_{x~p_data}[log p_theta(x)]</div>
+
+<p>Which, if you approximate the expectation with your training data, is the average log-likelihood. <strong>Maximum likelihood estimation is just KL minimization in disguise.</strong> When you train a neural network to maximize log p_theta(x) on your dataset, you are pulling p_theta toward p_data.</p>
+
+<div class="diagram">
+<svg width="100%" viewBox="0 0 640 230" role="img">
+<title>KL divergence between p_data and p_theta, and how maximizing log-likelihood closes the gap</title>
+<desc>Two overlapping distribution curves. The shaded area between them is the KL divergence. An annotation shows that minimizing this area equals maximizing E[log p_theta(x)].</desc>
+<defs>
+  <marker id="arr2" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+    <path d="M2 1L8 5L2 9" fill="none" stroke="context-stroke" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+  </marker>
+</defs>
+
+<!-- Shaded area between curves (KL gap) -->
+<path d="M80,170 Q120,90 200,50 Q240,35 280,60 Q310,75 340,120 Q370,155 400,168 Q360,145 320,100 Q290,70 260,75 Q220,80 180,110 Q130,150 80,170Z" fill="rgba(200,121,65,0.12)" stroke="none"/>
+
+<!-- p_data curve -->
+<path d="M60,170 Q100,80 190,45 Q240,28 290,55 Q330,75 370,130 Q400,160 430,170" fill="none" stroke="#5B8FA8" stroke-width="2.5" stroke-linecap="round"/>
+<text font-family="'DM Mono', monospace" font-size="12" fill="#5B8FA8" x="60" y="190">p_data</text>
+
+<!-- p_theta curve (shifted right / different shape) -->
+<path d="M100,170 Q140,120 210,85 Q260,60 310,70 Q360,85 395,130 Q420,155 450,170" fill="none" stroke="#4A6741" stroke-width="2.5" stroke-linecap="round"/>
+<text font-family="'DM Mono', monospace" font-size="12" fill="#4A6741" x="390" y="190">p_theta</text>
+
+<!-- Annotation: KL gap -->
+<text font-family="'Syne', sans-serif" font-size="12" fill="#C87941" x="220" y="110">KL divergence</text>
+<text font-family="'Syne', sans-serif" font-size="10" fill="rgba(14,14,14,0.45)" x="205" y="126">(shaded area)</text>
+
+<!-- Right side annotation -->
+<line x1="470" y1="100" x2="530" y2="80" stroke="#C87941" stroke-width="1" marker-end="url(#arr2)"/>
+<text font-family="'Syne', sans-serif" font-size="11" fill="#C87941" x="478" y="118">min D_KL</text>
+<text font-family="'Syne', sans-serif" font-size="11" fill="#C87941" x="478" y="132">= max E[log p_theta]</text>
+<text font-family="'Syne', sans-serif" font-size="10" fill="rgba(14,14,14,0.4)" x="478" y="148">= max likelihood</text>
+</svg>
+<p class="diagram-label">Fig. 2 — Minimizing KL divergence between p_data and p_theta is mathematically equivalent to maximum likelihood training.</p>
+</div>
+
+<p>This is why we care about p(x). It is not an arbitrary choice. It is the most principled way to ask: "how well does my model explain the data I actually observe?"</p>
+
+<div class="callout">
+<p>A note on direction: D_KL(p_data || p_theta) is the "forward" KL, and minimizing it makes p_theta cover all the modes of p_data — it is mode-covering. The "reverse" KL, D_KL(p_theta || p_data), is mode-seeking and behaves quite differently. Maximum likelihood uses the forward direction. VAEs, as we will see, use the reverse KL in the ELBO to regularize the encoder.</p>
+</div>
+
+<hr class="divider">
+
+<!-- ═══════════════════════════════════════════════
+     SECTION 3: The clustering insight
+══════════════════════════════════════════════════ -->
+<h2>Clustering is the intuition</h2>
+
+<p>Take a dataset of face images. Some people are smiling. Some are not. Some faces are turned left, some right. Some have glasses.</p>
+
+<p>These are the real axes of variation in your data. But your raw pixels do not know that. A pixel at position (304, 217) has no idea it is part of an eye.</p>
+
+<p>What if you introduced hidden variables z that <em>did</em> capture these things? Pose, expression, identity — abstract factors of variation that, once you know them, make the image far easier to describe.</p>
+
+<p>The key insight: <strong>conditioning on z is clustering.</strong></p>
+
+<p>When you ask "given z, what does x look like?" — you are asking what a face looks like <em>given that it is a frontal shot of a smiling woman with glasses.</em> That is a very narrow cluster of images. The distribution inside that cluster is much simpler than the distribution over all images.</p>
+
+<div class="diagram">
+<svg width="100%" viewBox="0 0 640 260" role="img">
+<title>Data points in 2D space clustered by latent variable z. Without z, the full distribution p(x) is complex. Within each cluster, p(x|z) is simple and nearly Gaussian.</title>
+<desc>Left panel: scattered data points in 2D space labeled "p(x) — complex". Right panel: the same points colored and grouped into three clusters, each with a Gaussian ellipse, labeled "p(x|z) — simple inside each cluster".</desc>
+<defs>
+  <marker id="arr3" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+    <path d="M2 1L8 5L2 9" fill="none" stroke="context-stroke" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+  </marker>
+</defs>
+
+<!-- LEFT: raw data, no clustering -->
+<text font-family="'DM Mono', monospace" font-size="11" fill="#5B8FA8" x="30" y="25">p(x)</text>
+<text font-family="'Syne', sans-serif" font-size="10" fill="rgba(14,14,14,0.4)" x="30" y="40">complex, multi-modal</text>
+
+<!-- Raw scattered dots -->
+<circle cx="55"  cy="80"  r="4" fill="rgba(14,14,14,0.18)"/>
+<circle cx="72"  cy="65"  r="4" fill="rgba(14,14,14,0.18)"/>
+<circle cx="48"  cy="95"  r="4" fill="rgba(14,14,14,0.18)"/>
+<circle cx="90"  cy="70"  r="4" fill="rgba(14,14,14,0.18)"/>
+<circle cx="78"  cy="55"  r="4" fill="rgba(14,14,14,0.18)"/>
+<circle cx="100" cy="85"  r="4" fill="rgba(14,14,14,0.18)"/>
+<circle cx="64"  cy="110" r="4" fill="rgba(14,14,14,0.18)"/>
+<circle cx="120" cy="75"  r="4" fill="rgba(14,14,14,0.18)"/>
+<circle cx="88"  cy="130" r="4" fill="rgba(14,14,14,0.18)"/>
+<circle cx="42"  cy="145" r="4" fill="rgba(14,14,14,0.18)"/>
+<circle cx="110" cy="115" r="4" fill="rgba(14,14,14,0.18)"/>
+<circle cx="130" cy="145" r="4" fill="rgba(14,14,14,0.18)"/>
+<circle cx="55"  cy="160" r="4" fill="rgba(14,14,14,0.18)"/>
+<circle cx="75"  cy="175" r="4" fill="rgba(14,14,14,0.18)"/>
+<circle cx="105" cy="165" r="4" fill="rgba(14,14,14,0.18)"/>
+<circle cx="145" cy="100" r="4" fill="rgba(14,14,14,0.18)"/>
+<circle cx="135" cy="60"  r="4" fill="rgba(14,14,14,0.18)"/>
+<circle cx="150" cy="170" r="4" fill="rgba(14,14,14,0.18)"/>
+
+<!-- Arrow: conditioning on z -->
+<line x1="200" y1="120" x2="275" y2="120" stroke="#C87941" stroke-width="1.5" marker-end="url(#arr3)"/>
+<text font-family="'Syne', sans-serif" font-size="11" fill="#C87941" x="205" y="113">condition on z</text>
+
+<!-- RIGHT: clustered data -->
+<text font-family="'DM Mono', monospace" font-size="11" fill="#4A6741" x="310" y="25">p(x|z)</text>
+<text font-family="'Syne', sans-serif" font-size="10" fill="rgba(14,14,14,0.4)" x="310" y="40">simple inside each cluster</text>
+
+<!-- Cluster A (sky blue) — top right -->
+<ellipse cx="490" cy="80" rx="52" ry="34" fill="rgba(91,143,168,0.12)" stroke="#5B8FA8" stroke-width="1" stroke-dasharray="4 3"/>
+<circle cx="475" cy="72"  r="4.5" fill="#5B8FA8"/>
+<circle cx="495" cy="65"  r="4.5" fill="#5B8FA8"/>
+<circle cx="510" cy="80"  r="4.5" fill="#5B8FA8"/>
+<circle cx="480" cy="90"  r="4.5" fill="#5B8FA8"/>
+<circle cx="500" cy="95"  r="4.5" fill="#5B8FA8"/>
+<text font-family="'DM Mono', monospace" font-size="10" fill="#5B8FA8" x="543" y="78">z = A</text>
+
+<!-- Cluster B (moss green) — bottom left -->
+<ellipse cx="370" cy="170" rx="48" ry="30" fill="rgba(74,103,65,0.12)" stroke="#4A6741" stroke-width="1" stroke-dasharray="4 3"/>
+<circle cx="350" cy="162" r="4.5" fill="#4A6741"/>
+<circle cx="368" cy="155" r="4.5" fill="#4A6741"/>
+<circle cx="385" cy="168" r="4.5" fill="#4A6741"/>
+<circle cx="358" cy="178" r="4.5" fill="#4A6741"/>
+<circle cx="378" cy="183" r="4.5" fill="#4A6741"/>
+<text font-family="'DM Mono', monospace" font-size="10" fill="#4A6741" x="423" y="175">z = B</text>
+
+<!-- Cluster C (copper) — middle -->
+<ellipse cx="440" cy="130" rx="38" ry="26" fill="rgba(200,121,65,0.10)" stroke="#C87941" stroke-width="1" stroke-dasharray="4 3"/>
+<circle cx="425" cy="122" r="4.5" fill="#C87941"/>
+<circle cx="445" cy="118" r="4.5" fill="#C87941"/>
+<circle cx="458" cy="132" r="4.5" fill="#C87941"/>
+<circle cx="430" cy="140" r="4.5" fill="#C87941"/>
+<circle cx="450" cy="144" r="4.5" fill="#C87941"/>
+<text font-family="'DM Mono', monospace" font-size="10" fill="#C87941" x="485" y="128">z = C</text>
+
+<!-- Caption note -->
+<text font-family="'Syne', sans-serif" font-size="10" fill="rgba(14,14,14,0.4)" x="310" y="225">Within each ellipse, a single Gaussian describes the data well.</text>
+</svg>
+<p class="diagram-label">Fig. 3 — Conditioning on z turns a complex global distribution into many simple local ones. Each cluster can be modeled with a Gaussian.</p>
+</div>
+
+<p>In the limit, p(x|z) can be a simple Gaussian — just a mean and a covariance. That sounds absurdly reductive. It is not, because z is doing all the heavy lifting. The Gaussian is not trying to describe all possible faces. It is describing the small blob of variation <em>around one specific configuration.</em> Condition well enough, and even a Gaussian is enough.</p>
+
+<p>This is the architecture of a latent variable model. z captures high-level structure. p(x|z) only needs to describe the residual variation once you know z. p(x) — the full distribution we actually want — comes from marginalizing over all possible z.</p>
+
+<hr class="divider">
+
+<!-- ═══════════════════════════════════════════════
+     SECTION 4: From K to infinite clusters
+══════════════════════════════════════════════════ -->
+<h2>From K clusters to infinite: the VAE prior</h2>
+
+<p>Early latent variable models like Mixture of Gaussians made z discrete. You had K clusters, and z just told you which one a data point belonged to. For images, you would need K to be astronomically large. The approach breaks down.</p>
+
+<p>VAEs make z continuous. Instead of K clusters, you have an infinite mixture. z is sampled from a standard Gaussian:</p>
+
+<div class="math">z ~ N(0, I)</div>
+
+<p>The identity covariance I means each dimension of z is independent, with variance 1. This is the prior — the default distribution you sample from before seeing any data. It is fixed. You do not learn it.</p>
+
+<p>Once you have z, you pass it through two neural networks that output the mean and covariance of another Gaussian:</p>
+
+<div class="math">p(x|z) = N(μ_θ(z), Σ_θ(z))</div>
+
+<p>All the learning is in θ. The networks learn to map z to the right distribution for that particular z. p(x) is now an integral over all z — an infinite mixture of Gaussians. Each Gaussian is simple. Their combination is extraordinarily flexible.</p>
+
+<hr class="divider">
+
+<!-- ═══════════════════════════════════════════════
+     SECTION 5: Why p(x) is intractable
+══════════════════════════════════════════════════ -->
+<h2>Why p(x) is intractable</h2>
+
+<p>To evaluate p(x) for a single data point, you need:</p>
+
+<div class="math">p(x) = ∫ p(x|z) p(z) dz</div>
+
+<p>For every possible z, weight how likely x is given that z by how likely z is a priori, and integrate. In high dimensions, you cannot do this analytically. Naïve Monte Carlo fails too.</p>
+
+<p>Why? You sample random z from the prior p(z) and evaluate p(x,z) at each. But in high dimensions, almost every z you sample will give p(x|z) ≈ 0 — that z corresponds to a completely different kind of data than x. The only z values that matter are the ones that actually explain x. Sampling uniformly from the prior, you almost never hit those.</p>
+
+<p>The needle-in-a-haystack problem. You know the needle exists. The prior has no idea where it is.</p>
+
+<p>What you actually want to sample from is p(z|x) — the posterior. Given <em>this specific x</em>, which z values likely generated it? But computing p(z|x) requires p(x) via Bayes' rule. You need the thing you are trying to compute. That is the core difficulty.</p>
+
+<hr class="divider">
+
+<!-- ═══════════════════════════════════════════════
+     SECTION 6: ELBO
+══════════════════════════════════════════════════ -->
+<h2>The ELBO: a tractable lower bound</h2>
+
+<p>Since you cannot compute log p(x) directly, you find something computable that is always below it, then maximize that. If the lower bound goes up, log p(x) goes with it.</p>
+
+<p>Introduce any distribution q(z) over the latent variables. By Jensen's inequality — the log of an expectation is at least the expectation of the log — you get:</p>
+
+<div class="math">log p(x) ≥ E_{z~q}[log p(x,z)] + H(q)     ← ELBO</div>
+
+<p>The right side is the Evidence Lower Bound (ELBO). You estimate it via Monte Carlo: sample some z from q, evaluate the expression, average. That is just forward passes and log evaluations.</p>
+
+<p>The bound becomes an equality when q(z) = p(z|x). The closer q is to the true posterior, the tighter the bound — and the better the ELBO tracks the actual log likelihood.</p>
+
+<div class="diagram">
+<svg width="100%" viewBox="0 0 640 260" role="img">
+<title>ELBO geometry: log p(x) is the ceiling. The ELBO is the floor. The KL divergence between q and the true posterior is the gap between them.</title>
+<desc>A horizontal bar representing log p(x) at the top. Below it, a curve showing the ELBO for different choices of q. The gap between the ELBO and log p(x) is labeled KL divergence. As q approaches the true posterior, the ELBO tightens toward log p(x).</desc>
+<defs>
+  <marker id="arr4" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+    <path d="M2 1L8 5L2 9" fill="none" stroke="context-stroke" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+  </marker>
+</defs>
+
+<!-- log p(x) ceiling line -->
+<line x1="40" y1="55" x2="600" y2="55" stroke="#2C3A47" stroke-width="2"/>
+<text font-family="'DM Mono', monospace" font-size="12" fill="#2C3A47" x="44" y="45">log p(x)   ← what we want</text>
+
+<!-- KL gap shading (between ELBO and ceiling) -->
+<path d="M40,55 L600,55 L600,140 Q480,110 360,118 Q240,128 120,145 Q80,150 40,155 Z" fill="rgba(200,121,65,0.10)" stroke="none"/>
+
+<!-- ELBO curve -->
+<path d="M40,155 Q80,150 120,145 Q240,128 360,118 Q480,110 600,140" fill="none" stroke="#C87941" stroke-width="2.5" stroke-linecap="round"/>
+<text font-family="'DM Mono', monospace" font-size="12" fill="#C87941" x="44" y="175">ELBO</text>
+
+<!-- KL divergence label in the shaded gap -->
+<text font-family="'Syne', sans-serif" font-size="11" fill="rgba(200,121,65,0.8)" x="290" y="93">KL divergence</text>
+<text font-family="'Syne', sans-serif" font-size="10" fill="rgba(14,14,14,0.4)" x="280" y="108">gap = D_KL(q || p(z|x))</text>
+
+<!-- Double-headed arrow showing gap on right side -->
+<line x1="580" y1="60" x2="580" y2="135" stroke="#C87941" stroke-width="1" marker-end="url(#arr4)" marker-start="url(#arr4)"/>
+
+<!-- Annotation: q = p(z|x) tightens bound -->
+<line x1="400" y1="118" x2="400" y2="195" stroke="rgba(74,103,65,0.6)" stroke-width="1" stroke-dasharray="3 3"/>
+<circle cx="400" cy="118" r="5" fill="#4A6741"/>
+<text font-family="'Syne', sans-serif" font-size="11" fill="#4A6741" x="310" y="215">q = p(z|x)  →  gap closes, ELBO = log p(x)</text>
+
+<!-- x axis label -->
+<text font-family="'Syne', sans-serif" font-size="10" fill="rgba(14,14,14,0.35)" x="44" y="245">← worse q                                                      better q →</text>
+</svg>
+<p class="diagram-label">Fig. 4 — The ELBO is always below log p(x). The gap is exactly the KL divergence between q and the true posterior p(z|x). Improving q tightens the bound from below.</p>
+</div>
+
+<p>Rewrite the ELBO and you see something cleaner:</p>
+
+<div class="math">ELBO = E_{z~q}[log p(x|z)] − D_KL(q(z) || p(z))</div>
+
+<p>Two terms. The first is reconstruction quality: how well can the decoder recover x from z sampled by q? The second is a regularizer: how far is q from the prior p(z)?</p>
+
+<p>These two terms pull against each other. The reconstruction term wants q to encode x precisely. The KL term wants q to look like a standard Gaussian regardless of x. Their tension shapes the entire latent space.</p>
+
+<hr class="divider">
+
+<!-- ═══════════════════════════════════════════════
+     SECTION 7: Why the KL term enables generation
+══════════════════════════════════════════════════ -->
+<h2>Why the KL term is not just regularization</h2>
+
+<p>The KL term pushing q(z|x) toward p(z) does not just prevent overfitting. It makes generation possible.</p>
+
+<p>During training, you get z by running x through the encoder. The encoder knows x, so it produces a z tuned to reconstruct x well. Fine.</p>
+
+<p>At generation time, you have no x. You want a <em>new</em> data point. So you sample z from p(z) — the standard Gaussian prior — and run it through the decoder.</p>
+
+<p>If the encoder was free to place z anywhere in latent space during training, the decoder would only learn regions the training data happened to land in. The prior p(z) and the actual distribution of training z's would be completely misaligned. Sample from the prior at test time, land in territory the decoder has never seen, and you get noise.</p>
+
+<p>The KL term prevents this. It forces the distribution of z's during training to stay close to the prior. At test time, sampling from the prior lands in familiar territory.</p>
+
+<p>This is what makes the VAE a generative model. Without the KL term, you have a stochastic autoencoder with no clean way to sample.</p>
+
+<hr class="divider">
+
+<!-- ═══════════════════════════════════════════════
+     SECTION 8: Reparameterization
+══════════════════════════════════════════════════ -->
+<h2>The reparameterization trick</h2>
+
+<p>One problem remains. The ELBO involves an expectation over z ~ q(z|x; φ), and we need gradients with respect to φ — the encoder parameters — to train the encoder. But you cannot backpropagate through a sampling operation. Sampling is stochastic. There is no gradient.</p>
+
+<p>The fix: instead of sampling z directly from N(μ, σ²), sample ε from a fixed standard Gaussian, then compute:</p>
+
+<div class="math">ε ~ N(0, I)       (no parameters — no gradient problem)
+z = μ + σ · ε    (deterministic — gradients flow freely)</div>
+
+<p>The randomness is in ε, which has no parameters. The dependence on φ is in the deterministic transformation. Gradients flow through μ and σ without issue. Separate the noise from the parameters — that is the whole trick.</p>
+
+<hr class="divider">
+
+<!-- ═══════════════════════════════════════════════
+     SECTION 9: Full VAE architecture diagram
+══════════════════════════════════════════════════ -->
+<h2>Putting it all together</h2>
+
+<p>Here is the full picture. An encoder that maps x to a distribution over z. A reparameterization step that separates noise from parameters. A decoder that maps z back to x. And a loss that balances reconstruction against KL regularization.</p>
+
+<div class="diagram">
+<svg width="100%" viewBox="0 0 640 310" role="img">
+<title>Full VAE architecture: encoder maps x to mu and sigma, reparameterization trick samples z, decoder maps z to reconstructed x. Loss has two terms: reconstruction and KL.</title>
+<desc>Left to right: input x feeds into encoder network which outputs mu and sigma. A reparameterization node samples epsilon from N(0,I) and computes z = mu + sigma*epsilon. z feeds into decoder network which outputs reconstructed x-hat. Below: two loss terms are shown: reconstruction loss E[log p(x|z)] and KL divergence penalty.</desc>
+<defs>
+  <marker id="arr5" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+    <path d="M2 1L8 5L2 9" fill="none" stroke="context-stroke" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+  </marker>
+</defs>
+
+<!-- x input -->
+<rect x="22" y="90" width="72" height="52" rx="6" fill="rgba(91,143,168,0.12)" stroke="#5B8FA8" stroke-width="1"/>
+<text font-family="'DM Mono', monospace" font-size="14" fill="#5B8FA8" x="58" y="116" text-anchor="middle" dominant-baseline="central">x</text>
+<text font-family="'Syne', sans-serif" font-size="9" fill="rgba(14,14,14,0.4)" x="58" y="133" text-anchor="middle">input</text>
+
+<!-- Arrow x -> encoder -->
+<line x1="94" y1="116" x2="130" y2="116" stroke="#5B8FA8" stroke-width="1.5" marker-end="url(#arr5)"/>
+
+<!-- Encoder box -->
+<rect x="132" y="75" width="100" height="82" rx="6" fill="rgba(44,58,71,0.08)" stroke="#2C3A47" stroke-width="1"/>
+<text font-family="'Syne', sans-serif" font-size="12" fill="#2C3A47" x="182" y="109" text-anchor="middle" dominant-baseline="central">Encoder</text>
+<text font-family="'DM Mono', monospace" font-size="9" fill="rgba(44,58,71,0.6)" x="182" y="128" text-anchor="middle">q_φ(z|x)</text>
+<text font-family="'Syne', sans-serif" font-size="9" fill="rgba(14,14,14,0.4)" x="182" y="148" text-anchor="middle">params: φ</text>
+
+<!-- Arrow encoder -> mu, sigma -->
+<line x1="232" y1="100" x2="268" y2="90" stroke="#2C3A47" stroke-width="1.5" marker-end="url(#arr5)"/>
+<line x1="232" y1="132" x2="268" y2="142" stroke="#2C3A47" stroke-width="1.5" marker-end="url(#arr5)"/>
+
+<!-- mu box -->
+<rect x="270" y="68" width="68" height="36" rx="5" fill="rgba(200,121,65,0.10)" stroke="#C87941" stroke-width="1"/>
+<text font-family="'DM Mono', monospace" font-size="12" fill="#C87941" x="304" y="86" text-anchor="middle" dominant-baseline="central">μ</text>
+
+<!-- sigma box -->
+<rect x="270" y="120" width="68" height="36" rx="5" fill="rgba(200,121,65,0.10)" stroke="#C87941" stroke-width="1"/>
+<text font-family="'DM Mono', monospace" font-size="12" fill="#C87941" x="304" y="138" text-anchor="middle" dominant-baseline="central">σ</text>
+
+<!-- epsilon (noise) -->
+<rect x="270" y="188" width="68" height="36" rx="5" fill="rgba(14,14,14,0.05)" stroke="rgba(14,14,14,0.25)" stroke-width="1" stroke-dasharray="4 3"/>
+<text font-family="'DM Mono', monospace" font-size="11" fill="rgba(14,14,14,0.5)" x="304" y="203" text-anchor="middle" dominant-baseline="central">ε~N(0,I)</text>
+
+<!-- Arrow mu, sigma -> reparam node -->
+<line x1="338" y1="86"  x2="368" y2="108" stroke="#C87941" stroke-width="1.5" marker-end="url(#arr5)"/>
+<line x1="338" y1="138" x2="368" y2="118" stroke="#C87941" stroke-width="1.5" marker-end="url(#arr5)"/>
+<line x1="338" y1="206" x2="368" y2="128" stroke="rgba(14,14,14,0.3)" stroke-width="1" stroke-dasharray="3 3" marker-end="url(#arr5)"/>
+
+<!-- Reparameterization node -->
+<rect x="368" y="90" width="86" height="52" rx="6" fill="rgba(74,103,65,0.10)" stroke="#4A6741" stroke-width="1"/>
+<text font-family="'Syne', sans-serif" font-size="10" fill="#4A6741" x="411" y="108" text-anchor="middle" dominant-baseline="central">z = μ + σε</text>
+<text font-family="'DM Mono', monospace" font-size="9" fill="rgba(74,103,65,0.7)" x="411" y="130" text-anchor="middle">reparam.</text>
+
+<!-- Arrow reparam -> decoder -->
+<line x1="454" y1="116" x2="488" y2="116" stroke="#4A6741" stroke-width="1.5" marker-end="url(#arr5)"/>
+
+<!-- Decoder box -->
+<rect x="490" y="75" width="96" height="82" rx="6" fill="rgba(44,58,71,0.08)" stroke="#2C3A47" stroke-width="1"/>
+<text font-family="'Syne', sans-serif" font-size="12" fill="#2C3A47" x="538" y="109" text-anchor="middle" dominant-baseline="central">Decoder</text>
+<text font-family="'DM Mono', monospace" font-size="9" fill="rgba(44,58,71,0.6)" x="538" y="128" text-anchor="middle">p_θ(x|z)</text>
+<text font-family="'Syne', sans-serif" font-size="9" fill="rgba(14,14,14,0.4)" x="538" y="148" text-anchor="middle">params: θ</text>
+
+<!-- x-hat output -->
+<rect x="596" y="90" width="36" height="52" rx="5" fill="rgba(91,143,168,0.12)" stroke="#5B8FA8" stroke-width="1"/>
+<text font-family="'DM Mono', monospace" font-size="12" fill="#5B8FA8" x="614" y="116" text-anchor="middle" dominant-baseline="central">x̂</text>
+
+<!-- Arrow decoder -> x-hat -->
+<line x1="586" y1="116" x2="594" y2="116" stroke="#5B8FA8" stroke-width="1.5" marker-end="url(#arr5)"/>
+
+<!-- LOSS TERMS below -->
+<line x1="40" y1="230" x2="600" y2="230" stroke="var(--rule, rgba(14,14,14,0.08))" stroke-width="1"/>
+<text font-family="'Syne', sans-serif" font-size="10" fill="rgba(14,14,14,0.4)" x="40" y="248">Loss = </text>
+
+<!-- Reconstruction term -->
+<rect x="86" y="237" width="210" height="36" rx="5" fill="rgba(74,103,65,0.10)" stroke="#4A6741" stroke-width="1"/>
+<text font-family="'DM Mono', monospace" font-size="10" fill="#4A6741" x="191" y="252" text-anchor="middle" dominant-baseline="central">E[log p_θ(x|z)]</text>
+<text font-family="'Syne', sans-serif" font-size="9" fill="rgba(74,103,65,0.7)" x="191" y="267" text-anchor="middle">reconstruction</text>
+
+<text font-family="'Syne', sans-serif" font-size="12" fill="rgba(14,14,14,0.4)" x="308" y="258" text-anchor="middle">−</text>
+
+<!-- KL term -->
+<rect x="328" y="237" width="210" height="36" rx="5" fill="rgba(200,121,65,0.10)" stroke="#C87941" stroke-width="1"/>
+<text font-family="'DM Mono', monospace" font-size="10" fill="#C87941" x="433" y="252" text-anchor="middle" dominant-baseline="central">D_KL(q_φ(z|x) || p(z))</text>
+<text font-family="'Syne', sans-serif" font-size="9" fill="rgba(200,121,65,0.7)" x="433" y="267" text-anchor="middle">KL regularizer</text>
+
+<!-- Vertical dotted lines from architecture to loss terms -->
+<line x1="191" y1="157" x2="191" y2="235" stroke="rgba(74,103,65,0.3)" stroke-width="1" stroke-dasharray="3 3"/>
+<line x1="411" y1="142" x2="411" y2="235" stroke="rgba(200,121,65,0.3)" stroke-width="1" stroke-dasharray="3 3"/>
+</svg>
+<p class="diagram-label">Fig. 5 — The full VAE. Encoder maps x to μ and σ. Reparameterization samples z without blocking gradients. Decoder reconstructs x. The loss has two terms that pull against each other.</p>
+</div>
+
+<hr class="divider">
+
+<!-- ═══════════════════════════════════════════════
+     SECTION 10: Amortized inference
+══════════════════════════════════════════════════ -->
+<h2>Amortized inference: one encoder for all</h2>
+
+<p>In principle, each data point x_i has its own optimal variational parameters — the best q(z|x_i) for that specific point. Optimizing per-point does not scale and does not generalize to new data.</p>
+
+<p>VAEs instead learn a single encoder network that maps any x to the parameters of q(z|x). One forward pass replaces one optimization problem. This is amortized inference: you pay a fixed cost upfront (training the encoder) and inference on new points becomes cheap.</p>
+
+<p>It also gives you a bonus. The generative model and the inference model are co-trained. They are consistent. After training, you can run the encoder on unseen data and get a good approximate posterior immediately — the decoder already knows what z values from this encoder look like.</p>
+
+<hr class="divider">
+
+<!-- ═══════════════════════════════════════════════
+     SECTION 11: The honest trade-off
+══════════════════════════════════════════════════ -->
+<h2>The honest trade-off</h2>
+
+<p>VAEs produce blurry samples. This is not an implementation failure. It is a consequence of the Gaussian decoder: when the decoder outputs a Gaussian, the maximum likelihood solution for a set of possible x values is their average, and averages of images are blurry images.</p>
+
+<p>You can push back on this with better decoders, flow-based priors, or hierarchical VAEs. But the underlying tension is real. VAEs trade sample sharpness for a principled latent space and tractable likelihood bounds.</p>
+
+<p>For anomaly detection, interpolation, semi-supervised learning, and latent space exploration — VAEs are still one of the cleanest tools available. For photorealistic generation, they are not the right choice.</p>
+
+<p>Knowing when to use what is most of the work.</p>
+
+<hr class="divider">
+
+<div class="callout">
+<p><strong>The one-paragraph summary:</strong> We want p_theta to match p_data. Maximum likelihood training is exactly KL minimization in disguise — it pulls our model toward the true data distribution. But p(x) under a latent variable model is intractable to compute. We introduce a variational distribution q(z|x) and maximize the ELBO — a tractable lower bound on log p(x) — instead. The ELBO has two terms: a reconstruction term that makes q a good encoder, and a KL term that keeps the latent space Gaussian so we can generate freely. The reparameterization trick makes the whole thing differentiable. The encoder is amortized across all data points. That is a VAE.</p>
+</div>
+
+<div class="article-footer">
+  <span>Michael Zakhary · Deep Learning Series</span>
+  <span>VAEs · Generative Models · Variational Inference</span>
+</div>
+
+</div>
+</body>
+</html>
